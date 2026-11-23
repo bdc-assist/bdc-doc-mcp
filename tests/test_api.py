@@ -355,6 +355,28 @@ def test_lookup_by_doc_type():
         client.post("/ingest/reset", headers=AUTH)
 
 
+def test_chunks_lists_a_whole_doc_type():
+    """GET /chunks: every chunk of the named doc_types, unranked, for a client that lists a small type (the forms
+    a side panel can prefill) instead of searching it. A type is required: none would be the whole collection."""
+    rows = [
+        {"id": "f1", "content": "url: u1", "embedding": [1.0, 0.0], "metadata": {"source": "a.md#form", "doc_type": "form"}},
+        {"id": "f2", "content": "url: u2", "embedding": [0.0, 1.0], "metadata": {"source": "b.md#form", "doc_type": "form"}},
+        {"id": "p1", "content": "page", "embedding": [0.5, 0.5], "metadata": {"source": "a.md", "doc_type": "page"}},
+    ]
+    try:
+        client.post("/ingest/reset", headers=AUTH)
+        client.post("/ingest/upsert", json=rows, headers=AUTH)
+        res = client.get("/chunks", params={"doc_type": "form"})
+        assert res.status_code == 200, res.text
+        assert sorted((c["content"], c["metadata"]["source"]) for c in res.json()) == [("url: u1", "a.md#form"), ("url: u2", "b.md#form")]
+        assert len(client.get("/chunks", params={"doc_type": " page , form"}).json()) == 3
+        for params in ({}, {"doc_type": " , "}):
+            assert client.get("/chunks", params=params).status_code == 422, params
+        assert client.get("/docs").status_code == 200, "Swagger UI keeps /docs"
+    finally:
+        client.post("/ingest/reset", headers=AUTH)
+
+
 def test_none_metadata_value_removes_the_key():
     """Chroma merges metadata on upsert and update, so a key a record dropped would live on forever;
     r-doc-builder sends it as None, which must reach Chroma and delete it."""
@@ -449,6 +471,7 @@ if __name__ == "__main__":
     test_ingest_token_edge_cases()
     test_lookup_update_delete_roundtrip()
     test_lookup_by_doc_type()
+    test_chunks_lists_a_whole_doc_type()
     test_none_metadata_value_removes_the_key()
     test_metadata_types_survive_a_lookup()
     test_new_ingest_routes_accept_empty_bodies()

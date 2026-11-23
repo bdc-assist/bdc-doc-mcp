@@ -9,7 +9,7 @@ talks to the ingest API — nothing here scrapes, chunks, or calls a completion 
 ```
 r_doc_mcp/config.py      env-driven query embeddings + DB settings
 r_doc_mcp/db.py          vector-DB backends behind one interface (chroma today; DB_BACKEND selects)
-r_doc_mcp/api.py         FastAPI: /health /search + token-guarded /ingest/upsert /ingest/reset
+r_doc_mcp/api.py         FastAPI: /health /search /chunks + token-guarded /ingest/upsert /ingest/reset
 r_doc_mcp/mcp_server.py  search_docs MCP tool for AI agents — self-contained, same search as the API
 tests/                   self-checks + API / agent notebooks
 ```
@@ -46,6 +46,7 @@ Never run both at once on the same `DB_PATH`: chroma isn't process-safe, so use 
 |---|---|---|
 | `GET /health` | — | `{status, documents, last_ingest}` — `last_ingest`: `{doc_type: UTC time}` of each one's last finished push |
 | `POST /search` | `{query, k, mode?, doc_type?, date_from?, date_to?}` | ranked chunks + metadata + score |
+| `GET /chunks?doc_type=form` | — | every chunk of those doc_types (CSV, required), unranked, `[{content, metadata}]`: for a small type a client lists, like the forms to prefill (bdc-assist#64) |
 | `POST /ingest/upsert` | `[{id, content, embedding, metadata}]` | `{upserted, documents}` |
 | `POST /ingest/lookup` | `{sources: [str], doc_types: [str]}` (either may be omitted) | `{id: metadata}` of the stored chunks with one of those sources or doc_types |
 | `POST /ingest/update` | `[{id, metadata}]` | `{updated}` — metadata only, content and vectors stay |

@@ -100,6 +100,17 @@ def search(req: SearchRequest):
     return get_db().search(get_emb().embed_query(req.query), req.k, types, date_from, date_to)
 
 
+@app.get("/chunks")  # not /docs: FastAPI serves its Swagger UI there
+def chunks(doc_type: str):
+    """Every chunk of these doc_types (CSV), unranked, each {content, metadata}: for a small type a client
+    lists rather than searches, e.g. the forms a side panel can prefill (?doc_type=form, bdc-assist#64)."""
+    types = [t.strip() for t in doc_type.split(",") if t.strip()]
+    if not types:  # scan() with no types is the whole collection
+        raise HTTPException(status_code=422, detail="name a doc_type, e.g. ?doc_type=form")
+    contents, metas = get_db().scan(types)
+    return [{"content": c, "metadata": m} for c, m in zip(contents, metas)]
+
+
 # --- ingest API: r-doc-builder pushes finished {id, content, embedding, metadata}
 # records here; this service never builds content itself ---
 

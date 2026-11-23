@@ -15,12 +15,12 @@ from r_doc_mcp.mcp_server import tool_description
 
 cfg = config.doc_types()
 assert cfg["project"] == "NHLBI BioData Catalyst®"
-assert list(cfg["types"]) == ["docs", "page", "faq", "video", "fellow", "update", "event"]
-assert default_types() == ["docs", "page", "faq", "video"]
+assert list(cfg["types"]) == ["docs", "page", "faq", "video", "form", "fellow", "update", "event"]
+assert default_types() == ["docs", "page", "faq", "video", "form"]
 desc = tool_description()
 for name, t in cfg["types"].items():
     assert f"- {name}: {t['description']}" in desc, name
-assert "only docs, page, faq, video are searched" in desc
+assert "only docs, page, faq, video, form are searched" in desc
 assert desc.startswith("Search the NHLBI BioData Catalyst® documentation database.")
 assert f"(default {config.SEARCH_K})" in desc
 assert '"picsure" finds "PIC-SURE"' in desc, "BDC wording comes from examples/bdc/prompts.yaml"

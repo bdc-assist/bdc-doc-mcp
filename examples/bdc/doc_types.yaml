@@ -12,6 +12,9 @@ types:
   video:
     description: transcripts of BDC YouTube tutorials/webinars, with timestamped links into the video
     default: true
+  form:
+    description: the BDC website's forms (Get Help, Contact BDC, cloud credits, publication submission, newsletter) as YAML — each field's name, label, type and choices, and the form's URL
+    default: true
   fellow:
     description: BDC Fellows profiles — fellowship recipients and their research projects
     default: false
