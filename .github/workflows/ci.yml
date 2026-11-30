@@ -1,0 +1,25 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: bdc-assist/ci/.github/workflows/test-python.yml@v1.0.0
+    with:
+      # the offline self-checks; tests/test_mcp.py needs a pushed DB + embeddings
+      test-command: >-
+        uv run python tests/test_doc_types.py && uv run python tests/test_api.py &&
+        uv run python tests/test_compare_db.py && uv run python tests/test_keyword.py
+  image:
+    needs: test
+    uses: bdc-assist/ci/.github/workflows/build-image.yml@v1.0.0
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image: ${{ github.event.repository.name }}
+      push: ${{ github.event_name == 'push' }}

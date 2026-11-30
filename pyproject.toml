@@ -19,3 +19,12 @@ dev = [
     "deepagents>=0.7.4",
     "ipykernel>=6.30.0",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Findings that predate CI (ruff 0.17 defaults). Code left as-is; drop entries as the files are fixed.
+"r_doc_mcp/api.py" = ["B008", "I001"]
+"tests/agent_test.ipynb" = ["BLE001", "I001"]
+"tests/api_test.ipynb" = ["BLE001", "I001"]
+"tests/test_compare_db.py" = ["I001"]
+"tests/test_doc_types.py" = ["I001", "ISC004", "PLW1510"]
+"tests/test_mcp.py" = ["SIM117"]

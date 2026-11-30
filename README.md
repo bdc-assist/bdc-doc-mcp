@@ -129,6 +129,17 @@ FastMCP logs at WARNING only: its per-request INFO lines cost 35% of the CPU und
 
 Smoke test: `uv run python tests/test_mcp.py`
 
+## Container image
+
+CI builds `ghcr.io/bdc-assist/bdc-doc-mcp:sha-<commit>` on every push to `main` (`.github/workflows/ci.yml`).
+It runs `mcp_server --http` (one process: `/mcp` plus `/health`, `/search`, `/ingest/*`) on `0.0.0.0:$PORT`
+(default `8000`) as UID `10001`, with the chroma DB at `DB_PATH=/data`. Mount one persistent volume there,
+used by one container only (chroma isn't process-safe):
+
+```bash
+docker run -p 8001:8000 --env-file .env -e DB_PATH=/data -v doc-mcp-db:/data <image>
+```
+
 ## Tests
 
 ```bash
