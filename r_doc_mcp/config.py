@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -14,10 +15,16 @@ CONFIG_DIR = os.getenv("CONFIG_DIR", "config")  # folder holding doc_types.yaml 
 # one collection per CONFIG_DIR (its folder name) in the shared DB, so examples don't overwrite each other;
 # change it only together with a full re-push from r-doc-builder
 COLLECTION_NAME = os.getenv("COLLECTION_NAME") or Path(CONFIG_DIR).resolve().name
+# chroma's naming rule, checked at startup: a bad name (a CONFIG_DIR folder "my docs") failed every request
+if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,510}[a-zA-Z0-9]", COLLECTION_NAME) or ".." in COLLECTION_NAME:
+    raise ValueError(f"collection name {COLLECTION_NAME!r} (COLLECTION_NAME, else the CONFIG_DIR folder's name): "
+                     "use 3-512 of a-z A-Z 0-9 . _ -, starting and ending with a letter or digit, no '..'")
 SEARCH_K = int(os.getenv("SEARCH_K", "5"))  # chunks a search returns when the caller does not pass k
 # keyword mode: how similar a corpus word must be to a query term to count as a fuzzy match
 # (difflib ratio, 0-1). Lower = more typo tolerance and more noise
 KEYWORD_FUZZY_CUTOFF = float(os.getenv("KEYWORD_FUZZY_CUTOFF", "0.8"))
+if not 0 <= KEYWORD_FUZZY_CUTOFF <= 1:  # checked at startup: 80 failed every keyword search
+    raise ValueError(f"KEYWORD_FUZZY_CUTOFF must be within 0-1 (a difflib ratio), got {KEYWORD_FUZZY_CUTOFF}")
 # ports: MCP_PORT for `mcp_server.py --http`, API_HOST/API_PORT for the `python -m r_doc_mcp.api` dev server
 MCP_PORT = int(os.getenv("MCP_PORT", "8001"))
 # 0.0.0.0 = reachable from other machines/containers; the MCP server has no auth, so only on a trusted network
@@ -34,9 +41,14 @@ def doc_types():
     path = os.path.join(CONFIG_DIR, "doc_types.yaml")
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
-    types = {str(name): {"description": str((spec or {}).get("description", "")).strip(),
-                         "default": bool((spec or {}).get("default", False))}
-             for name, spec in (data.get("types") or {}).items()}
+    types = {}
+    for name, spec in (data.get("types") or {}).items():
+        spec = spec or {}
+        # a quoted default: "false" read as true, and a plain-string spec crashed on .get: say so at startup
+        if not isinstance(spec, dict) or not isinstance(spec.get("default", False), bool):
+            raise TypeError(f"{path}: type {name!r} must be a mapping of description: <text> and "
+                             "default: true or false (unquoted)")
+        types[str(name)] = {"description": str(spec.get("description", "")).strip(), "default": spec.get("default", False)}
     return {"project": str(data.get("project") or "the project"), "types": types}
 
 

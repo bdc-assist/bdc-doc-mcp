@@ -14,7 +14,9 @@ types:
     default: true
   form:
     description: the BDC website's forms (Get Help, Contact BDC, cloud credits, publication submission, newsletter) as YAML — each field's name, label, type and choices, and the form's URL
-    default: true
+    # false: every field's `required:` and `type:` outranked the answers in keyword search. bdc-side-panel lists
+    # them with GET /chunks?doc_type=form, and each form's page is also a `page` chunk with the same page_url
+    default: false
   fellow:
     description: BDC Fellows profiles — fellowship recipients and their research projects
     default: false
