@@ -15,8 +15,8 @@ from r_doc_mcp.mcp_server import tool_description
 
 cfg = config.doc_types()
 assert cfg["project"] == "NHLBI BioData Catalyst®"
-assert list(cfg["types"]) == ["docs", "page", "faq", "video", "fellow", "update", "event"]
-assert default_types() == ["docs", "page", "faq", "video"]
+assert list(cfg["types"]) == ["docs", "page", "faq", "video", "form", "fellow", "update", "event"]
+assert default_types() == ["docs", "page", "faq", "video"], "form is listed via GET /chunks, not searched by default"
 desc = tool_description()
 for name, t in cfg["types"].items():
     assert f"- {name}: {t['description']}" in desc, name
@@ -42,6 +42,15 @@ try:
     config.CONFIG_DIR = str(empty)
     assert default_types() == [], "no types => no default scope => unfiltered search"
     assert "every type is searched" in tool_description()
+    # a quoted default ("false" is a true string) and a plain-string spec stop the server at startup, file named
+    for text in ('types:\n  event:\n    default: "false"\n', "types:\n  misc: just a description\n"):
+        (empty / "doc_types.yaml").write_text(text, encoding="utf-8")
+        config.doc_types.cache_clear()
+        try:
+            config.doc_types()
+            raise AssertionError(f"accepted: {text!r}")
+        except TypeError as e:
+            assert "doc_types.yaml" in str(e), e
 finally:
     shutil.rmtree(empty)
     config.doc_types.cache_clear()
@@ -54,6 +63,13 @@ out = subprocess.run([sys.executable, "-c", "from r_doc_mcp import config; print
                      capture_output=True, text=True, cwd=ROOT,
                      env={**os.environ, "CONFIG_DIR": "examples/bdc/", "COLLECTION_NAME": ""})  # empty = unset, and beats .env
 assert out.stdout.strip() == "bdc", out.stdout + out.stderr
+
+# a collection name chroma refuses (a CONFIG_DIR folder "my docs") and a cutoff off difflib's 0-1 scale failed
+# every request; now the server doesn't start
+for bad in ({"CONFIG_DIR": "my docs", "COLLECTION_NAME": ""}, {"KEYWORD_FUZZY_CUTOFF": "80"}):
+    out = subprocess.run([sys.executable, "-c", "import r_doc_mcp.config"], capture_output=True, text=True, cwd=ROOT,
+                         env={**os.environ, **bad}, check=False)
+    assert out.returncode != 0 and "ValueError" in out.stderr, (bad, out.stderr[-300:])
 
 # the fake corpus (r-doc-builder's examples/fixture) stays BDC-shaped: same doc_types and default scope,
 # its own collection, and a tool description with every placeholder filled
