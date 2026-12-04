@@ -15,6 +15,9 @@ types:
   video:
     description: tutorial and webinar transcripts, with timestamped links into the video
     default: true
+  form:
+    description: the website's forms as YAML — field names, labels, types and choices
+    default: false
   fellow:
     description: fellowship recipients and their research projects
     default: false

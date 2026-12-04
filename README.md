@@ -9,7 +9,7 @@ talks to the ingest API — nothing here scrapes, chunks, or calls a completion 
 ```
 r_doc_mcp/config.py      env-driven query embeddings + DB settings
 r_doc_mcp/db.py          vector-DB backends behind one interface (chroma today; DB_BACKEND selects)
-r_doc_mcp/api.py         FastAPI: /health /search + token-guarded /ingest/upsert /ingest/reset
+r_doc_mcp/api.py         FastAPI: /health /search /chunks + token-guarded /ingest/upsert /ingest/reset
 r_doc_mcp/mcp_server.py  search_docs MCP tool for AI agents — self-contained, same search as the API
 tests/                   self-checks + API / agent notebooks
 ```
@@ -45,18 +45,20 @@ Never run both at once on the same `DB_PATH`: chroma isn't process-safe, so use 
 | Endpoint | Body | Returns |
 |---|---|---|
 | `GET /health` | — | `{status, documents, last_ingest}` — `last_ingest`: `{doc_type: UTC time}` of each one's last finished push |
-| `POST /search` | `{query, k, mode?, doc_type?, date_from?, date_to?}` | ranked chunks + metadata + score |
+| `POST /search` | `{query, k, mode?, doc_type?, date_from?, date_to?}` (`k` 1-1000) | ranked chunks + metadata + score |
+| `GET /chunks?doc_type=form` | — | every chunk of those doc_types (CSV, required), unranked, `[{content, metadata}]`: for a small type a client lists, like the forms to prefill (bdc-assist#64). A type doc_types.yaml doesn't declare is a 404; `&limit=N` returns at most N |
 | `POST /ingest/upsert` | `[{id, content, embedding, metadata}]` | `{upserted, documents}` |
 | `POST /ingest/lookup` | `{sources: [str], doc_types: [str]}` (either may be omitted) | `{id: metadata}` of the stored chunks with one of those sources or doc_types |
-| `POST /ingest/update` | `[{id, metadata}]` | `{updated}` — metadata only, content and vectors stay |
+| `POST /ingest/update` | `[{id, metadata}]` | `{updated}` — metadata only, content and vectors stay; ids not stored are skipped and not counted |
 | `POST /ingest/delete` | `[id]` | `{deleted, documents}` |
 | `POST /ingest/done` | `{doc_types: [str]}` | `{last_ingest}` — stamps those doc_types as just pushed, changed or not |
 | `POST /ingest/reset` | — | `{status}` (clears `last_ingest` too) |
 
 `mode` is `embedding` (default; semantic similarity, score = distance, lower is better)
-or `keyword` (fuzzy literal word matching — ignores case/punctuation and tolerates
-small typos, so `picsure` finds "PIC-SURE"; score = occurrence count, higher is
-better — use for exact names/acronyms).
+or `keyword` (fuzzy literal word matching — ignores case/punctuation and common words
+like "is", "the", "to", and tolerates small typos, so `picsure` finds "PIC-SURE", except
+in terms with a digit: `phs000179` never finds "phs000178"; score = occurrence count,
+higher is better — use for exact names/acronyms).
 `doc_type` is a CSV of types to search (e.g. `page,faq`). Types and the default scope
 come from <CONFIG_DIR>/doc_types.yaml (default config/; examples/bdc/doc_types.yaml is a
 filled-in one). When doc_type is omitted only the types flagged default are searched;
@@ -67,6 +69,10 @@ a date match, so a date filter implicitly narrows to those.
 The `/ingest/*` endpoints are the write path for r-doc-builder: they take finished
 records (embeddings pre-computed on the builder side) and require
 `Authorization: Bearer $INGEST_TOKEN`; with `INGEST_TOKEN` unset, ingest is disabled.
+A request takes at most 5000 records (or lookup values); a batch the DB refuses (an empty or
+repeated id, embeddings of mixed size or another size than the stored ones) is a 422 and
+writes nothing. Chunks without a doc_type, or with one doc_types.yaml doesn't declare, are
+stored with a logged warning: the default search scope never finds them.
 r-doc-builder looks up what is stored for a file's sources before embedding, so a re-push
 embeds only new or changed chunks. Metadata merges into what is stored on upsert and update;
 a `null` value deletes that key.
@@ -78,11 +84,13 @@ Answering is the caller's job — an agent brings its own LLM.
 project — it drives the default search scope and the search_docs tool description,
 so a new deployment only needs a new YAML file, not a code change. Each type has a
 `description` (shown to the agent) and a `default` flag (searched when the caller
-gives no doc_type). Set `CONFIG_DIR=examples/bdc` (or `examples/fastapi`) to see a
+gives no doc_type; `true` or `false`, unquoted, else the server won't start). Set `CONFIG_DIR=examples/bdc` (or `examples/fastapi`) to see a
 filled-in example. `examples/fixture` serves r-doc-builder's fake, BDC-shaped test corpus: the
 same doc_types and default scope as `examples/bdc` (`tests/test_doc_types.py` keeps them in step). Each `CONFIG_DIR` gets its own collection in the DB, named after the folder
 (`config`, `bdc`, ...; `COLLECTION_NAME` overrides it), so switching examples never mixes or
-overwrites another's chunks, and `--reset` only clears the current one.
+overwrites another's chunks, and `--reset` only clears the current one. The name must be 3-512
+of `a-z A-Z 0-9 . _ -`, starting and ending with a letter or digit (chroma's rule; a folder
+`my docs` stops the server at startup: set `COLLECTION_NAME`).
 
 The wording of the search_docs tool description lives in `config/prompts.yaml`, a template
 with `{project}`, `{k}`, `{types}` and `{scope}` filled from doc_types.yaml and `SEARCH_K`.

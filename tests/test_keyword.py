@@ -45,4 +45,21 @@ try:
 finally:
     api.KEYWORD_FUZZY_CUTOFF = config.KEYWORD_FUZZY_CUTOFF
 
+# common words don't count: a long chunk full of them ("is", "a", "to") outranked the one that answers
+answer = "Cloud credits: new users can request pilot funding to cover usage costs."
+chatter = "This is a guide to the name of a workspace. It is required to pick one, and a name is how you find it."
+hits = _keyword_rank("is a name required to request cloud credits", [chatter, answer], [{"i": 0}, {"i": 1}], k=5)
+assert [h["metadata"]["i"] for h in hits] == [1, 0], hits
+assert _keyword_rank("the", ["the end"], [{}], k=1), "a query of only common words still searches them"
+
+# a term with a digit is an id or version: one spelled close is another one, not a typo
+hits = _keyword_rank("phs000179", ["Study phs000178; phs000178 again.", "Study phs000179."], [{"i": 0}, {"i": 1}], k=5)
+assert [h["metadata"]["i"] for h in hits] == [1], hits
+hits = _keyword_rank("TLS1.2", ["Only TLS1.3 TLS1.3 is supported.", "TLS1.2 is deprecated."], [{"i": 0}, {"i": 1}], k=5)
+assert [h["metadata"]["i"] for h in hits] == [1], hits
+
+# non-ASCII letters are kept: "数据" used to normalize to nothing
+hits = _keyword_rank("数据", ["数据 访问 指南", "other"], [{"i": 0}, {"i": 1}], k=5)
+assert [h["metadata"]["i"] for h in hits] == [0], hits
+
 print("keyword ranking self-check passed")
