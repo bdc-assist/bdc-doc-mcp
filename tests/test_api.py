@@ -37,6 +37,9 @@ CHUNKS = [
 def test_ingest_requires_token():
     assert client.post("/ingest/reset").status_code == 401
     assert client.post("/ingest/upsert", json=[], headers={"Authorization": "Bearer wrong"}).status_code == 401
+    # the token is checked before the body: a caller without it used to get the schema's 422 details
+    assert client.post("/ingest/upsert", json={"x": 1}).status_code == 401
+    assert client.post("/ingest/lookup", json={"sources": 5}).status_code == 401
     token = os.environ.pop("INGEST_TOKEN")
     try:
         assert client.post("/ingest/reset", headers=AUTH).status_code == 403, "no token set => ingest disabled"
@@ -372,6 +375,9 @@ def test_chunks_lists_a_whole_doc_type():
         assert len(client.get("/chunks", params={"doc_type": " page , form"}).json()) == 3
         for params in ({}, {"doc_type": " , "}):
             assert client.get("/chunks", params=params).status_code == 422, params
+        res = client.get("/chunks", params={"doc_type": "form,nope"})
+        assert res.status_code == 404 and "nope" in res.json()["detail"], "an undeclared type isn't an empty one"
+        assert len(client.get("/chunks", params={"doc_type": "form", "limit": 1}).json()) == 1
         assert client.get("/docs").status_code == 200, "Swagger UI keeps /docs"
     finally:
         client.post("/ingest/reset", headers=AUTH)
@@ -440,6 +446,88 @@ def test_done_stamps_each_doc_types_last_ingest():
         client.post("/ingest/reset", headers=AUTH)
 
 
+def test_bad_ingest_input_is_a_422():
+    """A batch chroma or SQLite refuses was a 500, as if the server broke: now a 422 and nothing written. An empty
+    or repeated id, empty or mixed-size embeddings, too many records, a k chroma overflows on."""
+    from r_doc_mcp.api import MAX_BATCH
+
+    def row(cid, emb=(1.0, 0.0)):
+        return {"id": cid, "content": "c", "embedding": list(emb), "metadata": {"doc_type": "docs"}}
+
+    bad = {"empty id": [row("")], "repeated id": [row("a"), row("a")], "empty embedding": [row("a", ())],
+           "mixed sizes": [row("a"), row("b", (1.0, 0.0, 0.0))], "too many": [row(str(n)) for n in range(MAX_BATCH + 1)]}
+    try:
+        client.post("/ingest/reset", headers=AUTH)
+        for name, rows in bad.items():
+            res = client.post("/ingest/upsert", json=rows, headers=AUTH)
+            assert res.status_code == 422 and res.json()["detail"], (name, res.status_code, res.text[:200])
+        assert client.get("/health").json()["documents"] == 0, "a refused batch writes nothing"
+        assert client.post("/ingest/upsert", json=[row("a")], headers=AUTH).status_code == 200
+        assert client.post("/ingest/upsert", json=[row("b", (1.0, 0.0, 0.0))], headers=AUTH).status_code == 422, \
+            "another size than the collection's"
+        assert client.post("/ingest/update", json=[{"id": "a", "metadata": {"x": 1}}] * 2, headers=AUTH).status_code == 422
+        assert client.post("/ingest/lookup", json={"sources": ["s"] * (MAX_BATCH + 1)}, headers=AUTH).status_code == 422
+        for k in (1001, 2**32):
+            assert client.post("/search", json={"query": "q", "k": k}).status_code == 422, k
+    finally:
+        client.post("/ingest/reset", headers=AUTH)
+
+
+def test_empty_metadata_unknown_ids_and_undeclared_doc_types():
+    """A chunk with no scalar metadata failed its whole batch with a 500; /ingest/update counted ids it never
+    stored. Chunks with no or an undeclared doc_type are stored (r-doc-builder pushes untyped ad-hoc files)
+    but logged: the default search scope never finds them."""
+    import unittest
+
+    from r_doc_mcp.db import get_db
+
+    rows = [{"id": "e1", "content": "c", "embedding": [1.0, 0.0], "metadata": {}},
+            {"id": "e2", "content": "c", "embedding": [0.0, 1.0]},
+            {"id": "e3", "content": "c", "embedding": [0.5, 0.5], "metadata": {"tags": ["a"], "doc_type": "nope"}}]
+    try:
+        client.post("/ingest/reset", headers=AUTH)
+        with unittest.TestCase().assertLogs("r_doc_mcp.api", "WARNING") as logs:
+            res = client.post("/ingest/upsert", json=rows, headers=AUTH)
+        assert res.status_code == 200 and res.json() == {"upserted": 3, "documents": 3}, res.text
+        assert "{None: 2, 'nope': 1}" in logs.output[0], logs.output
+        with unittest.TestCase().assertNoLogs("r_doc_mcp.api", "WARNING"):
+            client.post("/ingest/upsert", json=[{**rows[0], "metadata": {"doc_type": "docs"}}], headers=AUTH)
+        updates = [{"id": "e1", "metadata": {}}, {"id": "e2", "metadata": {"a": 1}}, {"id": "ghost", "metadata": {"a": 1}}]
+        res = client.post("/ingest/update", json=updates, headers=AUTH)
+        assert res.status_code == 200 and res.json() == {"updated": 2}, res.text
+        got = get_db().coll.get(ids=["e1", "e2", "ghost"], include=["metadatas"])
+        assert dict(zip(got["ids"], got["metadatas"])) == {"e1": {"doc_type": "docs"}, "e2": {"a": 1}}, \
+            "{} changes nothing; ghost isn't created"
+    finally:
+        client.post("/ingest/reset", headers=AUTH)
+
+
+def test_writes_and_reset_take_turns():
+    """Concurrent /ingest/done calls each read-modify-wrote the stamps, losing some; a write racing a reset
+    held the collection reset() had just deleted: a NotFoundError 500."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def done(t):
+        return client.post("/ingest/done", json={"doc_types": [t]}, headers=AUTH).status_code
+
+    def write_or_reset(n):
+        if n % 5 == 0:
+            return client.post("/ingest/reset", headers=AUTH).status_code
+        row = {"id": str(n), "content": "c", "embedding": [1.0, 0.0], "metadata": {"doc_type": "docs"}}
+        return client.post("/ingest/upsert", json=[row], headers=AUTH).status_code
+
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            for _ in range(20):
+                client.post("/ingest/reset", headers=AUTH)
+                assert set(pool.map(done, [f"t{n}" for n in range(8)])) == {200}
+                assert len(client.get("/health").json()["last_ingest"]) == 8, "a stamp was lost"
+            codes = list(pool.map(write_or_reset, range(200)))
+        assert set(codes) == {200}, codes
+    finally:
+        client.post("/ingest/reset", headers=AUTH)
+
+
 def test_http_app_serves_api_and_mcp_in_one_process():
     # run last: http_app() mounts /mcp onto the shared app
     from r_doc_mcp.mcp_server import http_app
@@ -476,6 +564,9 @@ if __name__ == "__main__":
     test_metadata_types_survive_a_lookup()
     test_new_ingest_routes_accept_empty_bodies()
     test_done_stamps_each_doc_types_last_ingest()
+    test_bad_ingest_input_is_a_422()
+    test_empty_metadata_unknown_ids_and_undeclared_doc_types()
+    test_writes_and_reset_take_turns()
     test_unexpected_errors_are_json()
     test_fake_embedding_provider_searches_offline()
     test_mcp_search_docs_maps_its_arguments()

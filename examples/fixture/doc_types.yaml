@@ -17,7 +17,7 @@ types:
     default: true
   form:
     description: the website's forms as YAML — field names, labels, types and choices
-    default: true
+    default: false
   fellow:
     description: fellowship recipients and their research projects
     default: false
