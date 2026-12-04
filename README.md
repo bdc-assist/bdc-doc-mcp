@@ -142,10 +142,13 @@ Smoke test: `uv run python tests/test_mcp.py`
 CI builds `ghcr.io/bdc-assist/bdc-doc-mcp:sha-<commit>` on every push to `main` (`.github/workflows/ci.yml`).
 It runs `mcp_server --http` (one process: `/mcp` plus `/health`, `/search`, `/ingest/*`) on `0.0.0.0:$PORT`
 (default `8000`) as UID `10001`, with the chroma DB at `DB_PATH=/data`. Mount one persistent volume there,
-used by one container only (chroma isn't process-safe):
+used by one container only (chroma isn't process-safe). `CONFIG_DIR` picks the config folder in the image and
+names the chroma collection after it (`/app/examples/bdc` → `bdc`); without it the server uses the generic
+`config/` and the collection `config`:
 
 ```bash
-docker run -p 8001:8000 --env-file .env -e DB_PATH=/data -v doc-mcp-db:/data <image>
+docker run -p 8001:8000 --env-file .env -e CONFIG_DIR=/app/examples/bdc \
+  -e DB_PATH=/data -v doc-mcp-db:/data <image>
 ```
 
 ## Tests
