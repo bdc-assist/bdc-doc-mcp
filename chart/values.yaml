@@ -1,0 +1,22 @@
+# bdc-doc-mcp's defaults; an environment overrides them in bdc-assist/deploy envs/<env>/<release>.yaml.
+# Contract: bdc-assist/ci charts/common/README.md.
+image:
+  repository: ghcr.io/bdc-assist/bdc-doc-mcp
+  digest: ""            # set per environment; the render fails without a sha256 digest
+processes:
+  mcp:                  # one process: /mcp plus /health, /search, /ingest/* on one port
+    port: 8000
+    health: /health
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 1536Mi}
+persistence:
+  enabled: true         # the chroma DB at the image's DB_PATH=/data; one container only (chroma isn't process-safe)
+  size: 5Gi
+# Per environment:
+# env:
+#   CONFIG_DIR: /app/examples/bdc        # the doc types; also names the collection (bdc)
+#   EMBEDDING_URL: http://<ollama>:11434 # queries must use the builder's embedding model
+#   EMBEDDING_MODEL: bge-m3
+# secretEnv:
+#   - {name: INGEST_TOKEN, secret: <secret>, key: <key>}   # without it /ingest/* is off

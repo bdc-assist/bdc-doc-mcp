@@ -140,6 +140,10 @@ Smoke test: `uv run python tests/test_mcp.py`
 ## Container image
 
 CI builds `ghcr.io/bdc-assist/bdc-doc-mcp:sha-<commit>` on every push to `main` (`.github/workflows/ci.yml`).
+A merge whose PR title is `feat:`, `fix:` or breaking (`!`) is also released: tag `vX.Y.Z`, a GitHub Release,
+image tags `X.Y.Z` / `X.Y` on the same digest, and the Helm chart in `chart/` (on the bdc-assist/ci `common`
+chart, with the `/data` volume) as `oci://ghcr.io/bdc-assist/charts/bdc-doc-mcp`. Environments live in the
+private `bdc-assist/deploy` repo.
 It runs `mcp_server --http` (one process: `/mcp` plus `/health`, `/search`, `/ingest/*`) on `0.0.0.0:$PORT`
 (default `8000`) as UID `10001`, with the chroma DB at `DB_PATH=/data`. Mount one persistent volume there,
 used by one container only (chroma isn't process-safe). `CONFIG_DIR` picks the config folder in the image and
