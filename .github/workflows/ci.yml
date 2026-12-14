@@ -1,13 +1,23 @@
 name: ci
 on:
   pull_request:
+    types: [opened, edited, synchronize, reopened]  # edited: re-check a changed PR title
   push:
     branches: [main]
 permissions:
   contents: read
 jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    uses: bdc-assist/ci/.github/workflows/pr-title.yml@v1.5.1
+    permissions:
+      pull-requests: read
+  chart:
+    if: github.event.action != 'edited'
+    uses: bdc-assist/ci/.github/workflows/chart-check.yml@v1.5.1
   test:
-    uses: bdc-assist/ci/.github/workflows/test-python.yml@v1.0.0
+    if: github.event.action != 'edited'  # a title or description edit doesn't rerun the build
+    uses: bdc-assist/ci/.github/workflows/test-python.yml@v1.5.1
     with:
       # the offline self-checks; tests/test_mcp.py needs a pushed DB + embeddings
       test-command: >-
@@ -15,7 +25,7 @@ jobs:
         uv run python tests/test_compare_db.py && uv run python tests/test_keyword.py
   image:
     needs: test
-    uses: bdc-assist/ci/.github/workflows/build-image.yml@v1.0.0
+    uses: bdc-assist/ci/.github/workflows/build-image.yml@v1.5.1
     permissions:
       contents: read
       packages: write
@@ -23,3 +33,13 @@ jobs:
     with:
       image: ${{ github.event.repository.name }}
       push: ${{ github.event_name == 'push' }}
+  release:
+    if: github.event_name == 'push'
+    needs: image
+    uses: bdc-assist/ci/.github/workflows/release.yml@v1.5.1
+    permissions:
+      contents: write
+      packages: write
+    with:
+      image: ${{ github.event.repository.name }}
+      digest: ${{ needs.image.outputs.digest }}
